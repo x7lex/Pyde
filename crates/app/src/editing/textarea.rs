@@ -2,10 +2,11 @@
 
 use leptos::prelude::document;
 use wasm_bindgen::JsCast;
-use web_sys::{HtmlDocument, HtmlTextAreaElement};
+use web_sys::{Element, HtmlDocument, HtmlTextAreaElement};
 
 use super::indent::Edit;
-use super::layout::{byte_to_utf16, measure, utf16_offset};
+use super::layout::{byte_to_utf16, measure, utf16_offset, utf16_to_byte};
+use super::wrapped;
 
 /// Applies `edit`, then returns the textarea's new value.
 ///
@@ -35,13 +36,16 @@ pub fn apply(area: &HtmlTextAreaElement, edit: &Edit) -> String {
 }
 
 /// Puts the caret at a zero-based `line` and `col` of `text`, and scrolls to it,
-/// centring it if it was out of view.
-pub fn reveal(area: &HtmlTextAreaElement, text: &str, line: usize, col: usize) {
+/// centring it if it was out of view. `layer` is the editor's line layer.
+pub fn reveal(area: &HtmlTextAreaElement, layer: &Element, text: &str, line: usize, col: usize) {
     let offset = utf16_offset(text, line, col);
     let _ = area.focus();
     let _ = area.set_selection_range(offset, offset);
     let Some(metrics) = measure(area) else { return };
-    let top = line as f64 * metrics.line_height;
+    let byte = utf16_to_byte(text, offset as usize);
+    let Some((_, top)) = wrapped::position_of(layer, text, byte, &metrics) else {
+        return;
+    };
     let visible = area.client_height() as f64;
     let scrolled = area.scroll_top() as f64;
     if top < scrolled || top + metrics.line_height > scrolled + visible {

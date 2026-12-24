@@ -11,6 +11,7 @@ PyDE is an independent, lightweight Python IDE/Text Editor, made using Rust (Web
 - Type checking and hover information from [Ty](https://github.com/astral-sh/ty), also in a worker. Packages that Pyodide can load, such as numpy, are type checked too.
 - Semantic syntax colouring from Ruff's parser, with diagnostics underlined and unreachable or unused code dimmed.
 - Format with Ruff's default style (Shift+Alt+F), smart indentation, and indent guides.
+- Line numbers, and a Wrap button that wraps long lines instead of scrolling sideways.
 - Open and save local files (Ctrl/Cmd+O and Ctrl/Cmd+S). Click the file name to rename it.
 
 ## Building & Running

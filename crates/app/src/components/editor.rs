@@ -1,5 +1,5 @@
-//! The code editor: a textarea over a coloured copy of its text, with smart
-//! indentation and hover cards.
+//! The code editor: a textarea over a coloured copy of its text, with line
+//! numbers, smart indentation and hover cards.
 
 use std::time::Duration;
 
@@ -12,25 +12,61 @@ use super::hover_card::{Anchor, Bounds, DiagnosticLine, HoverCard, HoverCardStat
 use crate::editing::indent;
 use crate::editing::layout::{self, Metrics};
 use crate::editing::textarea;
+use crate::editing::wrapped;
 use crate::state::Checker;
 
 /// How long the pointer must rest on a token before a card appears. Moving
 /// between tokens while a card is open swaps it straight away.
 const SHOW_DELAY: Duration = Duration::from_millis(250);
 const MAX_DIAGNOSTICS_SHOWN: usize = 3;
+/// The line numbers have room for this many digits, so that the text only shifts
+/// sideways in files longer than that.
+const MIN_LINE_DIGITS: usize = 3;
 
 /// What the current (or pending) card is about, as the byte range of its token.
 type Target = (usize, usize);
 
 /// Textarea editor bound to `code`. The textarea's own text is transparent, and a
 /// coloured copy, with Ty's semantic tokens, diagnostics and dead-code dimming,
-/// sits behind it and follows its scrolling.
+/// sits behind it and follows its scrolling. So does the line layer, which has one
+/// element per line to carry its number.
 #[component]
 pub fn Editor(
     code: RwSignal<String>,
     checker: Checker,
+    /// Whether long lines wrap instead of scrolling sideways.
+    wrap: RwSignal<bool>,
     textarea_ref: NodeRef<leptos::html::Textarea>,
+    lines_ref: NodeRef<leptos::html::Div>,
 ) -> impl IntoView {
+    let line_count = Memo::new(move |_| code.with(|text| text.split('\n').count()));
+    // Only wrapped lines need their text here, to be as tall as in the textarea.
+    let line_texts = move || {
+        if wrap.get() {
+            code.with(|text| text.split('\n').map(str::to_string).collect())
+        } else {
+            vec![String::new(); line_count.get()]
+        }
+    };
+    let line_digits = Memo::new(move |_| line_count.get().to_string().len().max(MIN_LINE_DIGITS));
+
+    // Depends on the width of the text area, which changes with the window and
+    // with the space the line numbers take.
+    let wrap_slack = RwSignal::new(0.0);
+    let update_wrap_slack = move || {
+        if let Some(area) = textarea_ref.get_untracked().filter(|_| wrap.get_untracked()) {
+            wrap_slack.set(layout::wrap_slack(&area).unwrap_or_default());
+        }
+    };
+    Effect::new(move |_| {
+        wrap.track();
+        line_digits.track();
+        // By the next frame the new layout is in place to be measured.
+        request_animation_frame(update_wrap_slack);
+    });
+    let on_resize = window_event_listener(ev::resize, move |_| update_wrap_slack());
+    on_cleanup(move || on_resize.remove());
+
     let scroll = RwSignal::new((0, 0));
     let hover_card = RwSignal::new(None::<HoverCardState>);
 
@@ -95,6 +131,13 @@ pub fn Editor(
         scroll.set((area.scroll_left(), area.scroll_top()));
     };
 
+    // The line numbers are outside the textarea, so the wheel needs passing on.
+    let on_gutter_wheel = move |e: ev::WheelEvent| {
+        if let Some(area) = textarea_ref.get_untracked() {
+            area.set_scroll_top(area.scroll_top() + e.delta_y() as i32);
+        }
+    };
+
     let on_mousemove = move |e: ev::MouseEvent| {
         let area = event_target::<HtmlTextAreaElement>(&e);
         let rect = area.get_bounding_client_rect();
@@ -113,7 +156,16 @@ pub fn Editor(
         });
         let text = code.get_untracked();
         let (scroll_left, scroll_top) = (area.scroll_left() as f64, area.scroll_top() as f64);
-        let Some(hit) = layout::locate(&text, rel_x + scroll_left, rel_y + scroll_top, &m) else {
+        let lines = wrap
+            .get_untracked()
+            .then(|| lines_ref.get_untracked())
+            .flatten();
+        let (x, y) = (rel_x + scroll_left, rel_y + scroll_top);
+        let hit = match &lines {
+            Some(lines) => wrapped::locate(lines, &text, x, y, &m),
+            None => layout::locate(&text, x, y, &m),
+        };
+        let Some(hit) = hit else {
             return hide();
         };
 
@@ -126,10 +178,10 @@ pub fn Editor(
         }
 
         let offset = hit.offset;
-        let (lines, diagnostic_range) = checker
+        let (messages, diagnostic_range) = checker
             .diagnostics
             .with_untracked(|all| diagnostics_at(all, offset));
-        if hit.is_whitespace && lines.is_empty() {
+        if hit.is_whitespace && messages.is_empty() {
             return hide();
         }
 
@@ -137,8 +189,10 @@ pub fn Editor(
         target.set_value(Some(word));
         generation.update_value(|g| *g += 1);
         let asked_at = generation.get_value();
+        // The card is placed in the whole editor, line numbers included.
+        let gutter = area.offset_left() as f64;
         let bounds = Bounds {
-            width: rect.width(),
+            width: rect.width() + gutter,
             height: rect.height(),
         };
 
@@ -148,7 +202,7 @@ pub fn Editor(
             if generation.get_value() != asked_at {
                 return;
             }
-            if lines.is_empty() && hover.is_none() {
+            if messages.is_empty() && hover.is_none() {
                 return hide_card();
             }
 
@@ -171,13 +225,16 @@ pub fn Editor(
                 }
                 _ => offset,
             };
-            let (x, y) = layout::position_of(&text, anchor, &m);
+            let (x, y) = lines
+                .as_ref()
+                .and_then(|lines| wrapped::position_of(lines, &text, anchor, &m))
+                .unwrap_or_else(|| layout::position_of(&text, anchor, &m));
             let anchor = Anchor {
-                x: x - scroll_left,
+                x: x - scroll_left + gutter,
                 line_top: y - scroll_top,
                 line_height: m.line_height,
             };
-            let state = HoverCardState::new(anchor, bounds, lines.clone(), hover);
+            let state = HoverCardState::new(anchor, bounds, messages.clone(), hover);
 
             if hover_card.with_untracked(Option::is_some) {
                 if hover_card.with_untracked(|card| card.as_ref() != Some(&state)) {
@@ -205,7 +262,27 @@ pub fn Editor(
     };
 
     view! {
-        <div class="editor" on:mouseleave=move |_| hide()>
+        <div
+            class="editor"
+            class=("is-wrapped", move || wrap.get())
+            style=("--line-digits", move || line_digits.get().to_string())
+            style=("--wrap-slack", move || format!("{}px", wrap_slack.get()))
+            on:mouseleave=move |_| hide()
+        >
+            <div class="editor-lines" aria-hidden="true" on:wheel=on_gutter_wheel>
+                <div
+                    node_ref=lines_ref
+                    class="editor-lines-content"
+                    style:transform=move || format!("translateY({}px)", -scroll.get().1)
+                >
+                    {move || {
+                        line_texts()
+                            .into_iter()
+                            .map(|text| view! { <div class="editor-line">{text}</div> })
+                            .collect_view()
+                    }}
+                </div>
+            </div>
             <pre class="editor-colours" aria-hidden="true">
                 <code
                     style:transform=move || {
@@ -223,7 +300,7 @@ pub fn Editor(
                 node_ref=textarea_ref
                 class="editor-input"
                 spellcheck="false"
-                wrap="off"
+                wrap=move || if wrap.get() { "soft" } else { "off" }
                 prop:value=move || code.get()
                 on:input=move |e| {
                     hide();

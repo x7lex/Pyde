@@ -4,3 +4,4 @@
 pub mod indent;
 pub mod layout;
 pub mod textarea;
+pub mod wrapped;

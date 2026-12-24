@@ -156,7 +156,7 @@ body {
 
 /* Side by side the left header can't fit its buttons below this width, so the
    panes stack instead. */
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .split {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
@@ -198,6 +198,11 @@ body {
 
 .button.is-primary:hover {
   background: var(--accent-hover);
+}
+
+/* A toggle that is on, marked like the active tab. */
+.button.is-active {
+  box-shadow: inset 0 calc(-1 * var(--indicator-width)) 0 var(--accent-hover);
 }
 
 .button.is-danger {
@@ -322,18 +327,33 @@ body {
 
 /* 5. Editor ---------------------------------------------------------------- */
 
-/* The coloured copy, the textarea over it and the console share one text
-   style, so the copy lines up with what is typed. */
+/* The line layer, the coloured copy, the textarea over them and the console
+   share one text style, so the layers line up with what is typed. */
 .console,
+.editor-lines-content,
 .editor-colours code,
 .editor-input {
   padding: var(--space-xl);
+}
+
+.console,
+.editor-lines,
+.editor-colours,
+.editor-colours code,
+.editor-input {
   color: var(--fg);
   font: var(--text-lg) / var(--leading-code) var(--font-code);
   tab-size: var(--indent-size);
 }
 
+/* `--line-digits` and `--wrap-slack` are set by the editor. The gutter's `ch` is
+   that of the layer using it, which is why every layer has the text style above. */
 .editor {
+  --gutter-gap: var(--space-lg);
+  --gutter-width: calc(
+    var(--space-xl) + var(--line-digits) * 1ch + var(--gutter-gap)
+  );
+
   position: relative;
   flex: 1;
   min-height: 0;
@@ -344,10 +364,38 @@ body {
 .editor-colours,
 .editor-input {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: 0 0 0 var(--gutter-width);
+  width: calc(100% - var(--gutter-width));
   height: 100%;
   margin: 0;
+}
+
+/* Behind the text, with the numbers in the space left of it. */
+.editor-lines {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding-left: var(--gutter-width);
+  counter-reset: line;
+  user-select: none;
+}
+
+/* The line's own text, there only when wrapping, gives it its height. */
+.editor-line {
+  position: relative;
+  min-height: calc(var(--leading-code) * 1em);
+  color: transparent;
+  counter-increment: line;
+}
+
+.editor-line::before {
+  content: counter(line);
+  position: absolute;
+  top: 0;
+  right: 100%;
+  margin-right: calc(var(--space-xl) + var(--gutter-gap));
+  color: var(--fg-muted);
+  white-space: pre;
 }
 
 .editor-colours {
@@ -370,6 +418,23 @@ body {
   color: transparent;
   caret-color: var(--fg);
   white-space: pre;
+}
+
+/* Wrapped, every layer must break its lines at the same places: the same rules,
+   and the same width, so all of them leave room for the textarea's scrollbar. */
+.editor.is-wrapped :is(.editor-lines, .editor-colours, .editor-input) {
+  scrollbar-gutter: stable;
+}
+
+.editor.is-wrapped
+  :is(.editor-lines-content, .editor-colours code, .editor-input) {
+  padding-right: calc(var(--space-xl) + var(--wrap-slack));
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.editor.is-wrapped .editor-colours code {
+  width: auto;
 }
 
 /* See-through, because the coloured text is underneath the textarea. */

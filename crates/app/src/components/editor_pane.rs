@@ -13,10 +13,13 @@ pub fn EditorPane(
     runner: Runner,
     status: Status,
     textarea_ref: NodeRef<leptos::html::Textarea>,
+    lines_ref: NodeRef<leptos::html::Div>,
     on_open: Callback<()>,
     on_save: Callback<()>,
     on_format: Callback<()>,
 ) -> impl IntoView {
+    let wrap = RwSignal::new(false);
+
     view! {
         <section class="pane">
             <header class="pane-header">
@@ -37,6 +40,15 @@ pub fn EditorPane(
                     </button>
                     <button
                         class="button"
+                        class=("is-active", move || wrap.get())
+                        title="Wrap long lines"
+                        aria-pressed=move || wrap.get().to_string()
+                        on:click=move |_| wrap.update(|on| *on = !*on)
+                    >
+                        "Wrap"
+                    </button>
+                    <button
+                        class="button"
                         class=("is-primary", move || !runner.running.get())
                         class=("is-danger", move || runner.running.get())
                         on:click=move |_| runner.toggle()
@@ -45,7 +57,13 @@ pub fn EditorPane(
                     </button>
                 </div>
             </header>
-            <Editor code=document.code checker=checker textarea_ref=textarea_ref />
+            <Editor
+                code=document.code
+                checker=checker
+                wrap=wrap
+                textarea_ref=textarea_ref
+                lines_ref=lines_ref
+            />
         </section>
     }
 }

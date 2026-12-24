@@ -57,7 +57,7 @@ fn cells(c: char, col: usize, tab_size: usize) -> usize {
 
 /// The text of each line with its starting byte offset. A trailing `\r` is not
 /// part of the line.
-fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+pub(super) fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut start = 0;
     text.split('\n').map(move |line| {
         let at = start;
@@ -171,6 +171,17 @@ pub fn utf16_offset(text: &str, line: usize, col: usize) -> u32 {
         offset += l.encode_utf16().count() + 1;
     }
     offset as u32
+}
+
+/// How much to add to the right padding when wrapping, so that each row has room
+/// for a whole number of characters and a half.
+///
+/// Browsers round the width of every coloured span, so if a row fitted exactly,
+/// the coloured copy could break it at a different word than the textarea does.
+pub fn wrap_slack(area: &HtmlTextAreaElement) -> Option<f64> {
+    let m = measure(area)?;
+    let room = area.client_width() as f64 - 2.0 * m.pad_x;
+    Some((room - m.char_width / 2.0).rem_euclid(m.char_width))
 }
 
 /// Reads the textarea's real font metrics by laying out a probe in its font.

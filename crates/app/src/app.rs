@@ -15,6 +15,7 @@ pub fn App() -> impl IntoView {
     let checker = Checker::new(document);
     let runner = Runner::new(document, checker, status);
     let textarea_ref = NodeRef::<leptos::html::Textarea>::new();
+    let lines_ref = NodeRef::<leptos::html::Div>::new();
 
     let open = move || document.open(move |message| runner.print_error(message));
     let save = move || document.save(move |message| runner.print_error(message));
@@ -25,10 +26,10 @@ pub fn App() -> impl IntoView {
         }
     };
     let jump_to = move |(line, col): (usize, usize)| {
-        if let Some(area) = textarea_ref.get() {
+        if let (Some(area), Some(lines)) = (textarea_ref.get(), lines_ref.get()) {
             document
                 .code
-                .with_untracked(|text| textarea::reveal(&area, text, line, col));
+                .with_untracked(|text| textarea::reveal(&area, &lines, text, line, col));
         }
     };
 
@@ -62,6 +63,7 @@ pub fn App() -> impl IntoView {
                 runner=runner
                 status=status
                 textarea_ref=textarea_ref
+                lines_ref=lines_ref
                 on_open=Callback::new(move |_| open())
                 on_save=Callback::new(move |_| save())
                 on_format=Callback::new(move |_| format())
