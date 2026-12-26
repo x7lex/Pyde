@@ -18,6 +18,8 @@ pub fn App() -> impl IntoView {
     let textarea_ref = NodeRef::<leptos::html::Textarea>::new();
     let lines_ref = NodeRef::<leptos::html::Div>::new();
 
+    document.restore(move |message| runner.print_error(message));
+
     let open = move || document.open_folder(move |message| runner.print_error(message));
     let save = move || document.save(move |message| runner.print_error(message));
     let format = move || {

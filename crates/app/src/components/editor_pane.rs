@@ -67,6 +67,39 @@ pub fn EditorPane(
                 <Show when=move || project.is_open()>
                     <Explorer document=document project=project runner=runner />
                 </Show>
+                {move || {
+                    project
+                        .waiting
+                        .get()
+                        .map(|name| {
+                            let title = name.clone();
+                            view! {
+                                <nav class="explorer" aria-label="Files">
+                                    <div class="explorer-header">
+                                        <span class="explorer-title" title=title>
+                                            {name}
+                                        </span>
+                                        <button
+                                            class="explorer-action"
+                                            title="Forget this folder"
+                                            aria-label="Forget this folder"
+                                            on:click=move |_| project.close()
+                                        >
+                                            "×"
+                                        </button>
+                                    </div>
+                                    <button
+                                        class="button explorer-reopen"
+                                        on:click=move |_| {
+                                            document.reopen(move |message| runner.print_error(message))
+                                        }
+                                    >
+                                        "Reopen folder"
+                                    </button>
+                                </nav>
+                            }
+                        })
+                }}
                 <Editor
                     code=document.code
                     checker=checker

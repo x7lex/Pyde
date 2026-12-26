@@ -29,6 +29,45 @@ extern "C" {
     async fn show_save_file_picker(options: JsValue) -> Result<JsValue, JsValue>;
 }
 
+#[wasm_bindgen(module = "/js/memory.js")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = remember)]
+    async fn js_remember(key: &str, value: JsValue) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(catch, js_name = recall)]
+    async fn js_recall(key: &str) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(catch, js_name = permission)]
+    async fn js_permission(
+        handle: &FileSystemDirectoryHandle,
+        ask: bool,
+    ) -> Result<JsValue, JsValue>;
+}
+
+/// What is kept between visits: the open folder and the file open in it.
+pub const REMEMBERED_FOLDER: &str = "folder";
+pub const REMEMBERED_FILE: &str = "file";
+
+/// Keeps `value` for the next visit; `null` forgets it. Failing to is harmless,
+/// so errors are ignored.
+pub async fn remember(key: &str, value: JsValue) {
+    let _ = js_remember(key, value).await;
+}
+
+pub async fn recall(key: &str) -> Option<JsValue> {
+    js_recall(key).await.ok().filter(|value| !value.is_null())
+}
+
+/// Whether Pyde may still read and write `root`: `"granted"`, `"prompt"` or
+/// `"denied"`. With `ask`, the browser asks the user, which needs a click.
+pub async fn permission(root: &FileSystemDirectoryHandle, ask: bool) -> String {
+    js_permission(root, ask)
+        .await
+        .ok()
+        .and_then(|state| state.as_string())
+        .unwrap_or_else(|| "denied".to_string())
+}
+
 /// Where a file's bytes come from: a handle that can also be written, or, in
 /// browsers without one, a copy taken when the folder was picked.
 #[derive(Clone)]

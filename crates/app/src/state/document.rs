@@ -2,7 +2,8 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use pyde_analysis::format;
-use web_sys::HtmlTextAreaElement;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{FileSystemDirectoryHandle, HtmlTextAreaElement};
 
 use super::project::Project;
 use crate::editing::indent::Edit;
@@ -89,6 +90,61 @@ impl Document {
         });
     }
 
+    /// Reopens the folder from the last visit, with the file that was open in
+    /// it. If the browser wants a click first, the explorer offers one.
+    pub fn restore(self, report: impl Fn(String) + Clone + 'static) {
+        spawn_local(async move {
+            let Some(root) = files::recall(files::REMEMBERED_FOLDER).await else {
+                return;
+            };
+            let Ok(root) = root.dyn_into::<FileSystemDirectoryHandle>() else {
+                return;
+            };
+            match files::permission(&root, false).await.as_str() {
+                "granted" => self.resume(root, report).await,
+                "prompt" => self.project.wait_for_click(root),
+                _ => files::remember(files::REMEMBERED_FOLDER, JsValue::NULL).await,
+            }
+        });
+    }
+
+    /// Asks the browser for the folder from the last visit, and opens it.
+    pub fn reopen(self, report: impl Fn(String) + Clone + 'static) {
+        let Some(root) = self.project.take_waiting() else {
+            return;
+        };
+        spawn_local(async move {
+            if files::permission(&root, true).await == "granted" {
+                self.resume(root, report).await;
+            } else {
+                self.project.wait_for_click(root);
+            }
+        });
+    }
+
+    async fn resume(self, root: FileSystemDirectoryHandle, report: impl Fn(String) + Clone) {
+        let file = files::recall(files::REMEMBERED_FILE)
+            .await
+            .and_then(|file| file.as_string());
+        let folder = match files::scan(root).await {
+            Ok(folder) => folder,
+            Err(message) => return report(format!("Could not reopen the folder: {message}")),
+        };
+        let path = file
+            .filter(|path| folder.files.contains_key(path))
+            .or_else(|| {
+                folder
+                    .files
+                    .contains_key("main.py")
+                    .then(|| "main.py".to_string())
+            });
+        let keep_scratch = self.code.get_untracked() != self.saved.get_untracked();
+        self.project.set_folder(folder);
+        if let Some(path) = path.filter(|_| !keep_scratch) {
+            self.load(&path, report).await;
+        }
+    }
+
     /// Closes the folder, keeping the text in the editor as a file in none.
     pub fn close_folder(&self) {
         self.project.close();
@@ -155,6 +211,7 @@ impl Document {
         self.project.reveal(path);
         self.in_project.set(true);
         self.name.set(path.to_string());
+        files::remember(files::REMEMBERED_FILE, path.into()).await;
         self.saved.set(text.clone());
         self.code.set(text);
     }
@@ -209,7 +266,8 @@ impl Document {
                         .file_saved(&new, Source::Handle(handle.clone()), &text);
                     if self.name.get_untracked() == old {
                         self.source.set_value(Some(Source::Handle(handle)));
-                        self.name.set(new);
+                        self.name.set(new.clone());
+                        files::remember(files::REMEMBERED_FILE, new.into()).await;
                     }
                 }
                 Err(message) => report(format!("Could not rename {old}: {message}")),

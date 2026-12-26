@@ -794,3 +794,8 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Offered after a reload when the browser wants a click to reopen the folder. */
+.explorer-reopen {
+  margin: var(--space-sm) var(--space-lg);
+}

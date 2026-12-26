@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use js_sys::Array;
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::JsValue;
+use web_sys::FileSystemDirectoryHandle;
 
 use crate::files::{self, Folder, Source};
 
@@ -38,6 +39,10 @@ pub struct Project {
     pub sources: StoredValue<BTreeMap<String, String>>,
     /// Changes whenever `sources` does.
     pub sources_version: RwSignal<u64>,
+    /// A folder from the last visit that the browser wants a click before
+    /// Pyde may use again: its name, and the folder.
+    pub waiting: RwSignal<Option<String>>,
+    waiting_root: StoredValue<Option<FileSystemDirectoryHandle>, LocalStorage>,
 }
 
 impl Default for Project {
@@ -50,6 +55,8 @@ impl Default for Project {
             folder: StoredValue::new_local(None),
             sources: StoredValue::new(BTreeMap::new()),
             sources_version: RwSignal::new(0),
+            waiting: RwSignal::new(None),
+            waiting_root: StoredValue::new_local(None),
         }
     }
 }
@@ -70,6 +77,9 @@ impl Project {
 
     /// Shows `folder`, replacing any folder open before.
     pub fn set_folder(&self, folder: Folder) {
+        let root = folder.root.clone().map_or(JsValue::NULL, Into::into);
+        spawn_local(async move { files::remember(files::REMEMBERED_FOLDER, root).await });
+        self.forget_waiting();
         self.name.set(Some(folder.name.clone()));
         self.writable.set(folder.root.is_some());
         self.expanded.set(HashSet::new());
@@ -79,11 +89,32 @@ impl Project {
     }
 
     pub fn close(&self) {
+        spawn_local(async {
+            files::remember(files::REMEMBERED_FOLDER, JsValue::NULL).await;
+            files::remember(files::REMEMBERED_FILE, JsValue::NULL).await;
+        });
+        self.forget_waiting();
         self.folder.set_value(None);
         self.name.set(None);
         self.entries.set(Vec::new());
         self.sources.set_value(BTreeMap::new());
         self.sources_version.update(|v| *v += 1);
+    }
+
+    /// Offers to reopen `root`, which the browser wants a click for.
+    pub fn wait_for_click(&self, root: FileSystemDirectoryHandle) {
+        self.waiting.set(Some(root.name()));
+        self.waiting_root.set_value(Some(root));
+    }
+
+    pub fn take_waiting(&self) -> Option<FileSystemDirectoryHandle> {
+        self.waiting.set(None);
+        self.waiting_root.try_update_value(Option::take).flatten()
+    }
+
+    fn forget_waiting(&self) {
+        self.waiting.set(None);
+        self.waiting_root.set_value(None);
     }
 
     /// Lists the folder again from disk. Failures go to `report`.
@@ -121,7 +152,7 @@ impl Project {
         });
     }
 
-    pub fn root(&self) -> Option<web_sys::FileSystemDirectoryHandle> {
+    pub fn root(&self) -> Option<FileSystemDirectoryHandle> {
         self.folder
             .with_value(|folder| folder.as_ref()?.root.clone())
     }
