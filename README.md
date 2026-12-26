@@ -12,7 +12,7 @@ PyDE is an independent, lightweight Python IDE/Text Editor, made using Rust (Web
 - Semantic syntax colouring from Ruff's parser, with diagnostics underlined and unreachable or unused code dimmed.
 - Format with Ruff's default style (Shift+Alt+F), smart indentation, and indent guides.
 - Line numbers, and a Wrap button that wraps long lines instead of scrolling sideways.
-- Open and save local files (Ctrl/Cmd+O and Ctrl/Cmd+S). Click the file name to rename it.
+- Open a project folder (Ctrl/Cmd+O) and browse it in the file explorer: make files, rename them (click the file name), and save (Ctrl/Cmd+S) straight back to disk. Run sees the whole folder, so imports of your own modules and reading data files work, and the type checker resolves those imports too. Writing to disk needs Chrome or Edge; other browsers open a read-only copy and save as downloads.
 
 ## Building & Running
 

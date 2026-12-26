@@ -3,12 +3,14 @@
 use leptos::prelude::*;
 
 use super::editor::Editor;
+use super::explorer::Explorer;
 use super::file_name::FileName;
-use crate::state::{Checker, Document, Runner, Status};
+use crate::state::{Checker, Document, Project, Runner, Status};
 
 #[component]
 pub fn EditorPane(
     document: Document,
+    project: Project,
     checker: Checker,
     runner: Runner,
     status: Status,
@@ -25,7 +27,11 @@ pub fn EditorPane(
             <header class="pane-header">
                 <FileName document=document status=status />
                 <div class="pane-actions">
-                    <button class="button" on:click=move |_| on_open.run(())>
+                    <button
+                        class="button"
+                        title="Open a folder (Ctrl/Cmd+O)"
+                        on:click=move |_| on_open.run(())
+                    >
                         "Open"
                     </button>
                     <button class="button" on:click=move |_| on_save.run(())>
@@ -57,13 +63,18 @@ pub fn EditorPane(
                     </button>
                 </div>
             </header>
-            <Editor
-                code=document.code
-                checker=checker
-                wrap=wrap
-                textarea_ref=textarea_ref
-                lines_ref=lines_ref
-            />
+            <div class="pane-body">
+                <Show when=move || project.is_open()>
+                    <Explorer document=document project=project runner=runner />
+                </Show>
+                <Editor
+                    code=document.code
+                    checker=checker
+                    wrap=wrap
+                    textarea_ref=textarea_ref
+                    lines_ref=lines_ref
+                />
+            </div>
         </section>
     }
 }

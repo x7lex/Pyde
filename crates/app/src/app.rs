@@ -4,20 +4,21 @@ use leptos::{ev, prelude::*};
 
 use crate::components::{editor_pane::EditorPane, output_pane::OutputPane};
 use crate::editing::textarea;
-use crate::state::{Checker, Document, Runner, Status};
+use crate::state::{Checker, Document, Project, Runner, Status};
 
 const STARTER: &str = "print(\"Hello, Pyde!\")\n";
 
 #[component]
 pub fn App() -> impl IntoView {
-    let document = Document::new(STARTER);
+    let project = Project::default();
+    let document = Document::new(STARTER, project);
     let status = Status::default();
-    let checker = Checker::new(document);
-    let runner = Runner::new(document, checker, status);
+    let checker = Checker::new(document, project);
+    let runner = Runner::new(document, project, checker, status);
     let textarea_ref = NodeRef::<leptos::html::Textarea>::new();
     let lines_ref = NodeRef::<leptos::html::Div>::new();
 
-    let open = move || document.open(move |message| runner.print_error(message));
+    let open = move || document.open_folder(move |message| runner.print_error(message));
     let save = move || document.save(move |message| runner.print_error(message));
     let format = move || {
         let note = textarea_ref.get().and_then(|area| document.format(&area));
@@ -59,6 +60,7 @@ pub fn App() -> impl IntoView {
         <main class="split">
             <EditorPane
                 document=document
+                project=project
                 checker=checker
                 runner=runner
                 status=status

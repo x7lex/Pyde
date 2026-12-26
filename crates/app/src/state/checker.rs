@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use leptos::prelude::*;
-use pyde_analysis::protocol::{DeadCodeRange, DiagnosticInfo, HoverInfo};
+use pyde_analysis::protocol::{DeadCodeRange, DiagnosticInfo, HoverInfo, to_json};
 
 use super::debounce::Debounce;
 use super::document::Document;
+use super::project::Project;
 use crate::clients::ty::{TyClient, TyEvent};
 
 /// Typing pauses this long before the type checker runs.
@@ -31,11 +32,13 @@ pub struct Checker {
     /// What the checker was told about installed packages, in case it restarts
     /// and forgets.
     packages: StoredValue<Vec<String>>,
+    /// The open folder's Python files, as last sent, for the same reason.
+    project_json: StoredValue<String>,
     timer: Debounce,
 }
 
 impl Checker {
-    pub fn new(document: Document) -> Self {
+    pub fn new(document: Document, project: Project) -> Self {
         let this = Self {
             document,
             diagnostics: RwSignal::new(Vec::new()),
@@ -48,6 +51,7 @@ impl Checker {
             checked: StoredValue::new(String::new()),
             checked_id: StoredValue::new(0),
             packages: StoredValue::new(Vec::new()),
+            project_json: StoredValue::new(String::new()),
             timer: Debounce::default(),
         };
         this.client
@@ -56,6 +60,17 @@ impl Checker {
         Effect::new(move || {
             let (name, text) = (document.name.get(), document.code.get());
             this.timer.call(CHECK_DELAY, move || this.want(name, text));
+        });
+
+        // The folder's other files, so that imports of them resolve.
+        Effect::new(move || {
+            project.sources_version.track();
+            let json = project.sources.with_value(to_json);
+            this.project_json.set_value(json.clone());
+            if this.ready.get_value() {
+                this.with_client(|client| client.set_project(&json));
+                this.want(document.name.get_untracked(), document.code.get_untracked());
+            }
         });
         this
     }
@@ -114,6 +129,9 @@ impl Checker {
                     self.with_client(|client| {
                         all.iter().for_each(|json| client.add_packages(json))
                     });
+                });
+                self.project_json.with_value(|json| {
+                    self.with_client(|client| client.set_project(json));
                 });
                 self.pump();
             }

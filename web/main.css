@@ -5,7 +5,7 @@
  * and shape come from the tokens below, never from literals further down.
  *
  *   1. Tokens   2. Base   3. Layout   4. Controls
- *   5. Editor   6. Hover card   7. Console   8. Problems
+ *   5. Editor   6. Hover card   7. Console   8. Problems   9. Explorer
  */
 
 /* 1. Tokens ---------------------------------------------------------------- */
@@ -148,6 +148,13 @@ body {
   color: var(--fg-muted);
 }
 
+/* The explorer, when a folder is open, and the editor beside it. */
+.pane-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .pane-actions {
   display: flex;
   flex: none;
@@ -243,6 +250,8 @@ body {
 /* Keyboard focus, drawn inside the box so the header doesn't clip it. */
 .button:focus-visible,
 .tab:focus-visible,
+.explorer-row:focus-visible,
+.explorer-action:focus-visible,
 .file-name:focus-visible {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--border-width));
@@ -356,6 +365,7 @@ body {
 
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--bg);
@@ -687,4 +697,100 @@ body {
   color: var(--fg-muted);
   font-size: var(--text-xs);
   font-style: italic;
+}
+
+/* 9. Explorer -------------------------------------------------------------- */
+
+.explorer {
+  --explorer-indent: var(--space-xl);
+
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(140px, 30%, 220px);
+  background: var(--bg-header);
+  border-right: var(--border-width) solid var(--border);
+}
+
+.explorer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+}
+
+.explorer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-action {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  font: var(--text-lg) / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+.explorer-action:hover {
+  background: var(--button);
+  color: var(--fg);
+}
+
+.explorer-tree {
+  flex: 1;
+  margin: 0;
+  padding: 0 0 var(--space-lg);
+  overflow: auto;
+  list-style: none;
+}
+
+/* `--depth` is set per row by the explorer. */
+.explorer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-xs) var(--space-lg) var(--space-xs)
+    calc(var(--space-sm) + var(--depth) * var(--explorer-indent));
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.explorer-row:hover {
+  background: var(--button);
+}
+
+.explorer-row.is-current {
+  background: var(--selection);
+  color: var(--fg-strong);
+}
+
+.explorer-arrow {
+  flex: none;
+  width: 1em;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.explorer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

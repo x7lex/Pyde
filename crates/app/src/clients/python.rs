@@ -74,9 +74,15 @@ impl PythonClient {
         *self.worker.borrow_mut() = spawn_worker(WORKER_URL, &self.on_message, &self.on_error);
     }
 
-    /// Runs `code` as the script `name`. Call only after `PythonEvent::Ready`.
-    pub fn run(&self, name: &str, code: &str) {
-        let mut fields = vec![("name", name.into()), ("code", code.into())];
+    /// Runs `code` as the script `name`. `files` is the folder it belongs to, as
+    /// `[path, bytes]` pairs, or `undefined` when it is in none. Call only after
+    /// `PythonEvent::Ready`.
+    pub fn run(&self, name: &str, code: &str, files: &JsValue) {
+        let mut fields = vec![
+            ("name", name.into()),
+            ("code", code.into()),
+            ("files", files.clone()),
+        ];
         if let Some(stdin) = &self.stdin {
             fields.push(("stdin", stdin.clone().into()));
         }
