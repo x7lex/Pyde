@@ -1,7 +1,8 @@
 //! The Pyodide worker. Running off the main thread keeps the page responsive,
 //! streams output while a program runs, and lets Stop terminate the worker.
 //!
-//! Receives: `{ type: "run", name, code, stdin? }`
+//! Receives: `{ type: "run", name, code, files?, stdin? }`, where `files` is the
+//!           folder the program is in, as `[path, Uint8Array]` pairs
 //!           `{ type: "prefetch", code }`, to load the packages `code` imports
 //!           and report their type information.
 //! Sends:    `{ type: "ready" }`
@@ -34,7 +35,6 @@ const PYODIDE_URL: &str = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
 #[wasm_bindgen(raw_module = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs")]
 extern "C" {
     type Pyodide;
-    type PyodideFs;
 
     #[wasm_bindgen(catch, js_name = loadPyodide)]
     async fn load_pyodide(options: JsValue) -> Result<JsValue, JsValue>;
@@ -57,17 +57,11 @@ extern "C" {
         code: &str,
         options: &JsValue,
     ) -> Result<Promise, JsValue>;
-
-    #[wasm_bindgen(method, getter, js_name = FS)]
-    fn fs(this: &Pyodide) -> PyodideFs;
-
-    #[wasm_bindgen(method, catch, js_name = writeFile)]
-    fn write_file(this: &PyodideFs, path: &str, data: &str) -> Result<(), JsValue>;
 }
 
-/// Runs each program with fresh globals, as a script named after the open file.
-/// Traceback frames from before the user's file are Pyodide internals, so they
-/// are dropped.
+/// Writes the program, and its folder if it has one, then runs it with fresh
+/// globals as a script named after the open file. Traceback frames from before
+/// the user's file are Pyodide internals, so they are dropped.
 const RUNNER: &str = include_str!("../python/runner.py");
 
 /// Finds the installed packages a program imports and gathers their `.pyi` and
@@ -242,8 +236,14 @@ async fn serve() -> Result<(), JsValue> {
                 }
                 "run" => {
                     let (name, code) = (text(&data, "name"), text(&data, "code"));
+                    let files = field(&data, "files");
                     state.borrow_mut().stdin = field(&data, "stdin").dyn_into().ok();
-                    if let Err(error) = run_program(&pyodide, &run, &state, &name, &code).await {
+                    let program = Program {
+                        name: &name,
+                        code: &code,
+                        files: &files,
+                    };
+                    if let Err(error) = run_program(&pyodide, &run, &state, program).await {
                         state.borrow_mut().output.line(describe(&error), true);
                     }
                     state.borrow_mut().finish_run();
@@ -260,17 +260,35 @@ async fn serve() -> Result<(), JsValue> {
     Ok(())
 }
 
-/// Writes `code` to a file named `name` and runs it, loading what it imports first.
+struct Program<'a> {
+    name: &'a str,
+    code: &'a str,
+    /// `[path, Uint8Array]` pairs, or `undefined` for a file in no folder.
+    files: &'a JsValue,
+}
+
+/// Runs a program, loading the packages it and its folder's Python files
+/// import first.
 async fn run_program(
     pyodide: &Pyodide,
     run: &Function,
     state: &Rc<RefCell<State>>,
-    name: &str,
-    code: &str,
+    program: Program<'_>,
 ) -> Result<(), JsValue> {
-    // The working directory is /home/pyodide, so the program can open its own
-    // file by name.
-    pyodide.fs().write_file(name, code)?;
+    let mut sources = vec![program.code.to_string()];
+    if program.files.is_object() {
+        for pair in Array::from(program.files).iter() {
+            let pair = Array::from(&pair);
+            let is_python = pair
+                .get(0)
+                .as_string()
+                .is_some_and(|path| path.ends_with(".py"));
+            if is_python {
+                let bytes = Uint8Array::new(&pair.get(1)).to_vec();
+                sources.push(String::from_utf8_lossy(&bytes).into_owned());
+            }
+        }
+    }
 
     let options = Object::new();
     let ignore = Closure::<dyn Fn(JsValue)>::new(|_| {});
@@ -280,9 +298,18 @@ async fn run_program(
     });
     set(&options, "messageCallback", ignore.as_ref());
     set(&options, "errorCallback", on_error.as_ref());
-    JsFuture::from(pyodide.load_packages_from_imports(code, &options)?).await?;
+    // One file at a time, so a syntax error in one doesn't hide the imports of
+    // the rest.
+    for source in &sources {
+        JsFuture::from(pyodide.load_packages_from_imports(source, &options)?).await?;
+    }
 
-    let finished = run.call2(&JsValue::NULL, &code.into(), &name.into())?;
+    let finished = run.call3(
+        &JsValue::NULL,
+        &program.code.into(),
+        &program.name.into(),
+        program.files,
+    )?;
     JsFuture::from(Promise::resolve(&finished)).await?;
     Ok(())
 }

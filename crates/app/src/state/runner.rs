@@ -2,11 +2,13 @@
 
 use std::time::Duration;
 
-use leptos::prelude::*;
+use leptos::{prelude::*, task::spawn_local};
+use wasm_bindgen::JsValue;
 
 use super::checker::Checker;
 use super::debounce::Debounce;
 use super::document::Document;
+use super::project::Project;
 use super::status::Status;
 use crate::clients::python::{PythonClient, PythonEvent};
 
@@ -27,6 +29,7 @@ pub struct OutputLine {
 #[derive(Clone, Copy)]
 pub struct Runner {
     document: Document,
+    project: Project,
     checker: Checker,
     status: Status,
     pub output: RwSignal<Vec<OutputLine>>,
@@ -37,18 +40,30 @@ pub struct Runner {
     client: StoredValue<Option<PythonClient>, LocalStorage>,
     loaded: RwSignal<bool>,
     load_failed: RwSignal<bool>,
-    /// Run pressed before Pyodide was ready: `(name, text)` to run once it is.
-    queued: StoredValue<Option<(String, String)>>,
+    /// Run pressed before Pyodide was ready: what to run once it is.
+    queued: StoredValue<Option<Program>, LocalStorage>,
+    /// Counts runs, so that one stopped while its files were being read is
+    /// dropped.
+    run_id: StoredValue<u64>,
     /// Lines waiting for the next batch to the console.
     pending: StoredValue<Vec<(String, bool)>>,
     next_line_id: StoredValue<u64>,
     prefetch_timer: Debounce,
 }
 
+/// A program to run: its name, its text, and the folder's files as
+/// `[path, bytes]` pairs, or `undefined` when it is in no folder.
+struct Program {
+    name: String,
+    text: String,
+    files: JsValue,
+}
+
 impl Runner {
-    pub fn new(document: Document, checker: Checker, status: Status) -> Self {
+    pub fn new(document: Document, project: Project, checker: Checker, status: Status) -> Self {
         let this = Self {
             document,
+            project,
             checker,
             status,
             output: RwSignal::new(Vec::new()),
@@ -58,7 +73,8 @@ impl Runner {
             client: StoredValue::new_local(None),
             loaded: RwSignal::new(false),
             load_failed: RwSignal::new(false),
-            queued: StoredValue::new(None),
+            queued: StoredValue::new_local(None),
+            run_id: StoredValue::new(0),
             pending: StoredValue::new(Vec::new()),
             next_line_id: StoredValue::new(0),
             prefetch_timer: Debounce::default(),
@@ -68,9 +84,9 @@ impl Runner {
 
         Effect::new(move || {
             if this.loaded.get()
-                && let Some((name, text)) = this.queued.try_update_value(Option::take).flatten()
+                && let Some(program) = this.queued.try_update_value(Option::take).flatten()
             {
-                this.with_client(|client| client.run(&name, &text));
+                this.with_client(|client| client.run(&program.name, &program.text, &program.files));
             }
         });
 
@@ -112,29 +128,54 @@ impl Runner {
         }
     }
 
-    /// Runs the document, or queues it until Python has loaded.
+    /// Runs the document, with the rest of its folder, or queues it until
+    /// Python has loaded.
     pub fn run(&self) {
         self.pending.update_value(Vec::clear);
         self.output.update(Vec::clear);
         self.truncated.set(false);
         self.running.set(true);
+        let id = self.run_id.get_value() + 1;
+        self.run_id.set_value(id);
         let name = self.document.name.get_untracked();
         let text = self.document.code.get_untracked();
+        if !self.document.in_project.get_untracked() {
+            return self.start(Program {
+                name,
+                text,
+                files: JsValue::UNDEFINED,
+            });
+        }
+        let this = *self;
+        spawn_local(async move {
+            let files = this.project.run_files(&name).await;
+            if this.running.get_untracked() && this.run_id.get_value() == id {
+                this.start(Program {
+                    name,
+                    text,
+                    files: files.into(),
+                });
+            }
+        });
+    }
+
+    fn start(&self, program: Program) {
         self.with_client(|client| {
             if self.load_failed.get_untracked() {
                 self.load_failed.set(false);
                 client.restart();
             }
             if self.loaded.get_untracked() {
-                client.run(&name, &text);
+                client.run(&program.name, &program.text, &program.files);
             } else {
-                self.queued.set_value(Some((name, text)));
+                self.queued.set_value(Some(program));
             }
         });
     }
 
     /// Kills the program by restarting Pyodide, which then loads again.
     pub fn stop(&self) {
+        self.run_id.update_value(|id| *id += 1);
         self.status.finish_loading();
         self.with_client(PythonClient::restart);
         self.queued.set_value(None);

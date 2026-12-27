@@ -4,6 +4,7 @@
 pub mod console;
 pub mod editor;
 pub mod editor_pane;
+pub mod explorer;
 pub mod file_name;
 pub mod hover_card;
 pub mod output_pane;

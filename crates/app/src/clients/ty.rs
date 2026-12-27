@@ -113,6 +113,12 @@ impl TyClient {
         self.post(&message("packages", &[("json", json.into())]));
     }
 
+    /// Makes the open folder's Python files importable, replacing any sent
+    /// before. `json` maps paths to text. The next check sees them.
+    pub fn set_project(&self, json: &str) {
+        self.post(&message("project", &[("json", json.into())]));
+    }
+
     /// Asks for hover info at a byte `offset` into the text that check `version`
     /// saw. `reply` gets `None` if there is nothing there, or if the worker has
     /// moved on to a newer version. It is dropped unanswered if the worker dies.

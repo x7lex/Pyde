@@ -21,7 +21,7 @@ pub fn FileName(document: Document, status: Status) -> impl IntoView {
     // Focus the field as it appears, with the name but not `.py` selected.
     Effect::new(move || {
         let Some(field) = field.get() else { return };
-        let name = document.name.get_untracked();
+        let name = document.file_name();
         field.set_value(&name);
         draft.set(name.clone());
         let _ = field.focus();
@@ -45,8 +45,8 @@ pub fn FileName(document: Document, status: Status) -> impl IntoView {
         }
         refocus.set_value(keyboard);
         editing.set(false);
-        if let Some(Err(message)) = value.map(|value| document.rename(&value)) {
-            status.show_note(message);
+        if let Some(value) = value {
+            document.rename(&value, move |message| status.show_note(message));
         }
     };
     let on_keydown = move |e: ev::KeyboardEvent| match e.key().as_str() {

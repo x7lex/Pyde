@@ -4,10 +4,12 @@
 mod checker;
 mod debounce;
 mod document;
+mod project;
 mod runner;
 mod status;
 
 pub use checker::Checker;
 pub use document::Document;
+pub use project::{Entry, Project};
 pub use runner::{MAX_LINES, Runner};
 pub use status::Status;

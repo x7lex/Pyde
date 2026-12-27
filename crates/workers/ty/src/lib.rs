@@ -4,6 +4,7 @@
 //! Receives: `{ type: "check", id, name, code }`
 //!           `{ type: "hover", id, version, offset }`
 //!           `{ type: "packages", json }`  (`json` is a `Vec<PackageFiles>`; check again after)
+//!           `{ type: "project", json }`  (`json` maps the open folder's paths to text; check again after)
 //! Sends:    `{ type: "ready" }`
 //!           `{ type: "checked", id, json }`  (`json` is a `CheckResult`)
 //!           `{ type: "hovered", id, json }`  (`json` is an `Option<HoverInfo>`)
@@ -16,6 +17,7 @@ pub mod ty_engine;
 
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     rc::Rc,
 };
 
@@ -50,6 +52,11 @@ pub fn start() {
             "packages" => {
                 if let Some(packages) = from_json::<Vec<PackageFiles>>(&text(&data, "json")) {
                     engine.borrow_mut().add_packages(&packages);
+                }
+            }
+            "project" => {
+                if let Some(files) = from_json::<BTreeMap<String, String>>(&text(&data, "json")) {
+                    engine.borrow_mut().set_project(files);
                 }
             }
             "hover" => {

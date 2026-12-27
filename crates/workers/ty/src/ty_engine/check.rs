@@ -4,8 +4,7 @@ use std::cell::OnceCell;
 
 use pyde_analysis::protocol::{DeadCodeRange, DiagnosticInfo, DiagnosticSeverity};
 use ruff_db::diagnostic::Severity;
-use ruff_db::files::File;
-use ruff_db::system::{DbWithTestSystem, DbWithWritableSystem as _, SystemPathBuf};
+use ruff_db::system::{DbWithWritableSystem as _, SystemPathBuf};
 use ruff_source_file::LineIndex;
 use ruff_text_size::{TextRange, TextSize};
 use ty_python_semantic::Db as SemanticDb;
@@ -78,15 +77,21 @@ impl TyEngine {
             SystemPathBuf::from(format!("/{filename}"))
         };
 
-        // A renamed buffer would otherwise leave its old file importable.
+        // The file edited before goes back to its saved text if it is one of
+        // the folder's, and otherwise away, so a renamed buffer doesn't leave its
+        // old name importable.
         if let Some(old) = self.current_path.take()
             && old != path
         {
             if let Ok(old_file) = ruff_db::files::system_path_to_file(&self.db, &old) {
                 self.db.open_files.remove(&old_file);
             }
-            let _ = self.db.test_system().memory_file_system().remove_file(&old);
-            File::sync_path(&mut self.db, &old);
+            match self.project.get(&old) {
+                Some(saved) => {
+                    let _ = self.db.write_file(&old, saved);
+                }
+                None => self.remove_file(&old),
+            }
         }
 
         if self.db.write_file(&path, code).is_err() {
